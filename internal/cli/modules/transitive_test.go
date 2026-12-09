@@ -26,10 +26,29 @@ import weak "e/./f.proto"; import "g/h.proto";
 // import "line/comment.proto";
 /* import "block/comment.proto";
    import "block/comment2.proto"; */
-option (x) = { description: "see http://example.com/* not a comment" };
+option java_package = "see http://example.com/* not a comment";
 import "after/string.proto";
 `
-	assert.Equal(t, []string{"a/b.proto", "c/d.proto", "e/f.proto", "g/h.proto", "after/string.proto"}, protoImports(content))
+	imports, err := protoImports("x.proto", content)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a/b.proto", "c/d.proto", "e/f.proto", "g/h.proto", "after/string.proto"}, imports)
+}
+
+func TestProtoImportsEditionsAndInvalidFiles(t *testing.T) {
+	editions := `edition = "2023";
+import "a/b.proto";
+message M { string s = 1 [features.field_presence = IMPLICIT]; }
+`
+	imports, err := protoImports("editions.proto", editions)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a/b.proto"}, imports)
+
+	broken := `syntax = "proto3";
+import "a/b.proto";
+message M { this is not valid }
+`
+	_, err = protoImports("broken.proto", broken)
+	require.Error(t, err)
 }
 
 // newTransitiveFixture models a consumer that depends on org/api. org/api exports
@@ -62,9 +81,6 @@ func newTransitiveFixture() *fakeRegistryClient {
 			},
 			"org/server-only-dep@v1.0.0": {
 				protoFile("org/server-only-dep/v1/annotations.proto"),
-			},
-			"org/local-ref@v1.0.0": {
-				protoFile("org/local-ref/v1/ref.proto"),
 			},
 		},
 	}
@@ -164,4 +180,49 @@ func TestVendorPruneResolvesFilesPublishedUnderExportDir(t *testing.T) {
 
 	assert.FileExists(t, filepath.Join("vendor", "org", "types", "v1", "money.proto"))
 	assert.FileExists(t, filepath.Join("vendor", "org", "units", "v1", "currency.proto"))
+}
+
+func TestVendorPruneFallsBackToWholeModulesOnParseError(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	client := newTransitiveFixture()
+	client.files["org/types@v1.0.0"] = []*v1.ProtoFile{
+		{Filename: "org/types/v1/money.proto", Content: "syntax = \"proto3\";\nmessage M { not valid }\n"},
+	}
+
+	require.NoError(t, Vendor(transitiveFixtureConfig(), nil, client, false))
+
+	assert.FileExists(t, filepath.Join("vendor", "org", "server-only", "v1", "settings.proto"))
+}
+
+func TestVendorPruneDoesNotOverwriteOwnProtos(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	own := "syntax = \"proto3\";\nimport \"org/types/v1/money.proto\";\n"
+	require.NoError(t, os.MkdirAll(filepath.Join("org", "types", "v1"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join("org", "types", "v1", "money.proto"), []byte("syntax = \"proto3\";\n"), 0o644))
+	require.NoError(t, os.WriteFile("app.proto", []byte(own), 0o644))
+
+	cfg := transitiveFixtureConfig()
+	cfg.Modules[0].OutputFolder = ""
+
+	require.NoError(t, Vendor(cfg, nil, newTransitiveFixture(), false))
+
+	data, err := os.ReadFile(filepath.Join("org", "types", "v1", "money.proto"))
+	require.NoError(t, err)
+	assert.Equal(t, "syntax = \"proto3\";\n", string(data))
+}
+
+func TestVendorPruneIgnoresAmbiguousSuffixes(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	client := newTransitiveFixture()
+	client.files["org/types@v1.0.0"] = []*v1.ProtoFile{
+		protoFile("a/org/types/v1/money.proto"),
+		protoFile("b/org/types/v1/money.proto"),
+	}
+
+	require.NoError(t, Vendor(transitiveFixtureConfig(), nil, client, false))
+
+	assert.NoFileExists(t, filepath.Join("vendor", "org", "types", "v1", "money.proto"))
 }

@@ -126,6 +126,9 @@ func ParseBSRModule(module *model.Module) (baseURL, owner, repo, ref string, err
 	return strings.TrimSuffix(baseURL, "/"), owner, repo, ref, nil
 }
 
+// DefaultOutputFolder is used for BSR modules that do not set `out`.
+const DefaultOutputFolder = "third_party"
+
 // VendorBSRModule downloads .proto files from Buf Schema Registry and writes them to disk.
 func VendorBSRModule(module *model.Module, netrcAuth *netrc.Netrc, patchers []patcher.Patcher) ([]string, error) {
 	baseURL, owner, repo, ref, err := ParseBSRModule(module)
@@ -138,7 +141,7 @@ func VendorBSRModule(module *model.Module, netrcAuth *netrc.Netrc, patchers []pa
 		return nil, err
 	}
 	if outputRoot == "" {
-		outputRoot = "third_party"
+		outputRoot = DefaultOutputFolder
 	}
 	moduleSubpath, err := patcher.NormalizeModuleSubpath(module.Path)
 	if err != nil {
