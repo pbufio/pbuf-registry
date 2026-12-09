@@ -65,7 +65,7 @@ func TestVendorRegistryModule(t *testing.T) {
 		GenerateOutputFolder: "gen/api/v1",
 	}
 
-	err := VendorRegistryModule(mod, client, []patcher.Patcher{patcher.NewGoPackagePatcher("github.com/example/app")})
+	_, err := VendorRegistryModule(mod, client, []patcher.Patcher{patcher.NewGoPackagePatcher("github.com/example/app")})
 	require.NoError(t, err)
 
 	// api/v1/user.proto should be written and patched
@@ -84,7 +84,7 @@ func TestVendorRegistryModule(t *testing.T) {
 		Path:         "root.proto",
 		OutputFolder: outDir,
 	}
-	require.NoError(t, VendorRegistryModule(rootMod, client, nil))
+	require.NoError(t, errOnly(VendorRegistryModule(rootMod, client, nil)))
 	_, err = os.Stat(filepath.Join(outDir, "root.proto"))
 	require.NoError(t, err)
 
@@ -94,36 +94,36 @@ func TestVendorRegistryModule(t *testing.T) {
 		Tag:          "v1.0.0",
 		OutputFolder: outDir,
 	}
-	require.NoError(t, VendorRegistryModule(unfilteredMod, client, nil))
+	require.NoError(t, errOnly(VendorRegistryModule(unfilteredMod, client, nil)))
 	_, err = os.Stat(filepath.Join(outDir, "go.mod"))
 	assert.True(t, os.IsNotExist(err))
 
 	// Reject absolute or traversal output folders and traversal module paths
-	require.ErrorContains(t, VendorRegistryModule(&model.Module{
+	require.ErrorContains(t, errOnly(VendorRegistryModule(&model.Module{
 		Name:         "org/users",
 		Tag:          "v1.0.0",
 		OutputFolder: filepath.Join(t.TempDir(), "outside"),
-	}, client, nil), "must be relative to workspace")
-	require.ErrorContains(t, VendorRegistryModule(&model.Module{
+	}, client, nil)), "must be relative to workspace")
+	require.ErrorContains(t, errOnly(VendorRegistryModule(&model.Module{
 		Name:         "org/users",
 		Tag:          "v1.0.0",
 		OutputFolder: "../outside",
-	}, client, nil), "must stay within workspace")
-	require.ErrorContains(t, VendorRegistryModule(&model.Module{
+	}, client, nil)), "must stay within workspace")
+	require.ErrorContains(t, errOnly(VendorRegistryModule(&model.Module{
 		Name: "org/users",
 		Tag:  "v1.0.0",
 		Path: "../outside",
-	}, client, nil), "must not traverse outside module root")
+	}, client, nil)), "must not traverse outside module root")
 
 	// Reject writing through symlinked output directory
 	outsideDir := t.TempDir()
 	require.NoError(t, os.Symlink(outsideDir, "symlink-vendor"))
-	require.ErrorContains(t, VendorRegistryModule(&model.Module{
+	require.ErrorContains(t, errOnly(VendorRegistryModule(&model.Module{
 		Name:         "org/users",
 		Tag:          "v1.0.0",
 		Path:         "api/v1",
 		OutputFolder: "symlink-vendor",
-	}, client, nil), "refusing to write vendored proto through symlink")
+	}, client, nil)), "refusing to write vendored proto through symlink")
 }
 
 func TestCollectProtoFilesInDirs(t *testing.T) {
@@ -200,4 +200,9 @@ func TestClientAddrAndNetrcHelpers(t *testing.T) {
 
 	_, err = NewInsecureConn(&model.Config{Registry: model.Registry{Addr: "%zz:6777", Insecure: true}}, nil)
 	require.ErrorContains(t, err, "failed to create grpc client")
+}
+
+// errOnly drops the written-files result of a vendor call.
+func errOnly(_ []string, err error) error {
+	return err
 }

@@ -112,7 +112,7 @@ message ValidateRules {
 	bsrHTTPClient = &http.Client{Transport: handlerRoundTripper{handler: handler}}
 	defer func() { bsrHTTPClient = origClient }()
 
-	err := VendorBSRModule(mod, nil, []patcher.Patcher{
+	_, err := VendorBSRModule(mod, nil, []patcher.Patcher{
 		patcher.NewGoPackagePatcher("github.com/example/myservice"),
 	})
 	require.NoError(t, err)
@@ -132,18 +132,18 @@ message ValidateRules {
 	assert.True(t, os.IsNotExist(err))
 
 	// Reject traversal/absolute output folders before making network calls
-	require.ErrorContains(t, VendorBSRModule(&model.Module{
+	require.ErrorContains(t, errOnly(VendorBSRModule(&model.Module{
 		Name:         "buf.build/bufbuild/protovalidate",
 		Tag:          "v0.14.0",
 		OutputFolder: "../outside",
-	}, nil, nil), "must stay within workspace")
+	}, nil, nil)), "must stay within workspace")
 
 	// Oversized BSR response is rejected via LimitReader
 	origMax := maxBSRResponseBytes
 	maxBSRResponseBytes = 64
 	defer func() { maxBSRResponseBytes = origMax }()
 
-	err = VendorBSRModule(mod, nil, nil)
+	_, err = VendorBSRModule(mod, nil, nil)
 	require.ErrorContains(t, err, "exceeds 64 bytes limit")
 }
 
@@ -165,4 +165,9 @@ func TestMapVendoredProtoPath(t *testing.T) {
 	target, ok = patcher.MapVendoredProtoPath("google/api/annotations.proto", "./.", "third_party")
 	assert.True(t, ok)
 	assert.Equal(t, filepath.Join("third_party", "google/api/annotations.proto"), target)
+}
+
+// errOnly drops the written-files result of a vendor call.
+func errOnly(_ []string, err error) error {
+	return err
 }

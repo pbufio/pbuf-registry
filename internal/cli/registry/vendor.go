@@ -12,19 +12,8 @@ import (
 
 const timeout = 60 * time.Second
 
-// VendorRegistryModule function that iterate over the modules and vendor proto files from PBUF registry
-func VendorRegistryModule(module *model.Module, client v1.RegistryClient, patchers []patcher.Patcher) error {
-	log.Printf("start vendoring .proto files. module name: %s, path: %s", module.Name, module.Path)
-
-	outputRoot, err := patcher.NormalizeRelativeDir(module.OutputFolder)
-	if err != nil {
-		return err
-	}
-	moduleSubpath, err := patcher.NormalizeModuleSubpath(module.Path)
-	if err != nil {
-		return err
-	}
-
+// PullModuleFiles downloads the .proto files of a module tag from PBUF registry.
+func PullModuleFiles(module *model.Module, client v1.RegistryClient) ([]*v1.ProtoFile, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
@@ -33,21 +22,43 @@ func VendorRegistryModule(module *model.Module, client v1.RegistryClient, patche
 		Tag:  module.Tag,
 	})
 	if err != nil {
-		log.Printf("failed to pull module: %v", err)
-		return err
+		return nil, err
+	}
+	return response.Protofiles, nil
+}
+
+// VendorRegistryModule vendors proto files of a module from PBUF registry and returns the written paths.
+func VendorRegistryModule(module *model.Module, client v1.RegistryClient, patchers []patcher.Patcher) ([]string, error) {
+	log.Printf("start vendoring .proto files. module name: %s, path: %s", module.Name, module.Path)
+
+	outputRoot, err := patcher.NormalizeRelativeDir(module.OutputFolder)
+	if err != nil {
+		return nil, err
+	}
+	moduleSubpath, err := patcher.NormalizeModuleSubpath(module.Path)
+	if err != nil {
+		return nil, err
 	}
 
-	for _, protoFile := range response.Protofiles {
+	protoFiles, err := PullModuleFiles(module, client)
+	if err != nil {
+		log.Printf("failed to pull module: %v", err)
+		return nil, err
+	}
+
+	var written []string
+	for _, protoFile := range protoFiles {
 		targetPath, include := patcher.MapVendoredProtoPath(protoFile.Filename, moduleSubpath, outputRoot)
 		if !include {
 			continue
 		}
 		if err := patcher.WriteVendoredProto(targetPath, outputRoot, module.GenerateOutputFolder, protoFile.Content, patchers); err != nil {
-			return err
+			return nil, err
 		}
+		written = append(written, targetPath)
 	}
 
 	log.Printf("successfully vendoring .proto files. module name: %s, path: %s", module.Name, module.Path)
 
-	return nil
+	return written, nil
 }

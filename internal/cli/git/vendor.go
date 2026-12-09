@@ -21,16 +21,16 @@ import (
 	"github.com/pbufio/pbuf-registry/internal/cli/patcher"
 )
 
-func VendorGitModule(module *model.Module, netrcAuth *netrc.Netrc, patchers []patcher.Patcher) error {
+func VendorGitModule(module *model.Module, netrcAuth *netrc.Netrc, patchers []patcher.Patcher) ([]string, error) {
 	log.Printf("start vendoring .proto files. repo: %s, path: %s", module.Repository, module.Path)
 
 	outputRoot, err := patcher.NormalizeRelativeDir(module.OutputFolder)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	moduleSubpath, err := patcher.NormalizeModuleSubpath(module.Path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	var reference plumbing.ReferenceName
@@ -43,7 +43,7 @@ func VendorGitModule(module *model.Module, netrcAuth *netrc.Netrc, patchers []pa
 	parsed, err := url.Parse(module.Repository)
 	if err != nil {
 		log.Printf("failed to parse url: %s", module.Repository)
-		return err
+		return nil, err
 	}
 
 	var auth transport.AuthMethod
@@ -53,6 +53,7 @@ func VendorGitModule(module *model.Module, netrcAuth *netrc.Netrc, patchers []pa
 		}
 	}
 
+	var written []string
 	fs := memfs.New()
 
 	_, err = git.Clone(memory.NewStorage(), fs, &git.CloneOptions{
@@ -65,7 +66,7 @@ func VendorGitModule(module *model.Module, netrcAuth *netrc.Netrc, patchers []pa
 	})
 	if err != nil {
 		log.Printf("failed to clone repository: %s", module.Repository)
-		return err
+		return nil, err
 	}
 
 	walkRoot := "."
@@ -108,13 +109,17 @@ func VendorGitModule(module *model.Module, netrcAuth *netrc.Netrc, patchers []pa
 			return fmt.Errorf("failed to read file contents in repository %s: %w", path, err)
 		}
 
-		return patcher.WriteVendoredProto(outputPath, outputRoot, module.GenerateOutputFolder, string(fileContents), patchers)
+		if err := patcher.WriteVendoredProto(outputPath, outputRoot, module.GenerateOutputFolder, string(fileContents), patchers); err != nil {
+			return err
+		}
+		written = append(written, outputPath)
+		return nil
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	log.Printf("successfully vendoring .proto files. repo: %s, path: %s", module.Repository, module.Path)
 
-	return nil
+	return written, nil
 }

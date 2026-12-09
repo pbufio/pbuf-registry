@@ -15,7 +15,8 @@ import (
 
 type fakeRegistryClient struct {
 	v1.RegistryClient
-	deps map[string][]*v1.Dependency
+	deps  map[string][]*v1.Dependency
+	files map[string][]*v1.ProtoFile
 }
 
 func (f *fakeRegistryClient) GetModuleDependencies(_ context.Context, in *v1.GetModuleDependenciesRequest, _ ...grpc.CallOption) (*v1.GetModuleDependenciesResponse, error) {
@@ -25,6 +26,9 @@ func (f *fakeRegistryClient) GetModuleDependencies(_ context.Context, in *v1.Get
 }
 
 func (f *fakeRegistryClient) PullModule(_ context.Context, in *v1.PullModuleRequest, _ ...grpc.CallOption) (*v1.PullModuleResponse, error) {
+	if files, ok := f.files[in.Name+"@"+in.Tag]; ok {
+		return &v1.PullModuleResponse{Protofiles: files}, nil
+	}
 	return &v1.PullModuleResponse{
 		Protofiles: []*v1.ProtoFile{
 			{
@@ -135,7 +139,7 @@ modules:
 		},
 	}
 
-	require.NoError(t, Vendor(cfg, nil, client))
+	require.NoError(t, Vendor(cfg, nil, client, true))
 	for _, rel := range []string{
 		filepath.Join("vendor", "org", "service-a.proto"),
 		filepath.Join("vendor", "org", "common.proto"),
