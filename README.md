@@ -561,6 +561,12 @@ Downloads all dependencies listed under `modules:` in `pbuf.yaml` (supporting `p
 pbuf vendor
 ```
 
+Transitive `pbuf-registry` dependencies are vendored only as far as they are actually imported: starting from the directly vendored files and your project's own `.proto` files (everything outside hidden directories and the configured `out`/`gen_out` folders), `pbuf vendor` follows `import` statements and writes just the reachable `.proto` files. Dependencies a provider lists in its `pbuf.yaml` only for its own server-side needs are skipped. To restore the previous behaviour of vendoring every transitive module in full, run:
+
+```shell
+pbuf vendor --all-transitive
+```
+
 ---
 
 ### Module Commands (`pbuf modules`)

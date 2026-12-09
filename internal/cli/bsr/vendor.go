@@ -127,22 +127,22 @@ func ParseBSRModule(module *model.Module) (baseURL, owner, repo, ref string, err
 }
 
 // VendorBSRModule downloads .proto files from Buf Schema Registry and writes them to disk.
-func VendorBSRModule(module *model.Module, netrcAuth *netrc.Netrc, patchers []patcher.Patcher) error {
+func VendorBSRModule(module *model.Module, netrcAuth *netrc.Netrc, patchers []patcher.Patcher) ([]string, error) {
 	baseURL, owner, repo, ref, err := ParseBSRModule(module)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	outputRoot, err := patcher.NormalizeRelativeDir(module.OutputFolder)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if outputRoot == "" {
 		outputRoot = "third_party"
 	}
 	moduleSubpath, err := patcher.NormalizeModuleSubpath(module.Path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	log.Printf("start vendoring .proto files from BSR: buf.build/%s/%s@%s", owner, repo, ref)
@@ -153,9 +153,10 @@ func VendorBSRModule(module *model.Module, netrcAuth *netrc.Netrc, patchers []pa
 	token := resolveBSRToken(baseURL, netrcAuth)
 	files, err := downloadBSRFiles(ctx, baseURL, owner, repo, ref, token)
 	if err != nil {
-		return fmt.Errorf("failed to download BSR module buf.build/%s/%s@%s: %w", owner, repo, ref, err)
+		return nil, fmt.Errorf("failed to download BSR module buf.build/%s/%s@%s: %w", owner, repo, ref, err)
 	}
 
+	var written []string
 	for _, f := range files {
 		targetRelPath, include := patcher.MapVendoredProtoPath(f.Path, moduleSubpath, outputRoot)
 		if !include {
@@ -163,12 +164,13 @@ func VendorBSRModule(module *model.Module, netrcAuth *netrc.Netrc, patchers []pa
 		}
 
 		if err := patcher.WriteVendoredProto(targetRelPath, outputRoot, module.GenerateOutputFolder, string(f.Content), patchers); err != nil {
-			return err
+			return nil, err
 		}
+		written = append(written, targetRelPath)
 	}
 
 	log.Printf("successfully vendored .proto files from BSR: buf.build/%s/%s@%s", owner, repo, ref)
-	return nil
+	return written, nil
 }
 
 var bsrHTTPClient = &http.Client{Timeout: bsrTimeout}

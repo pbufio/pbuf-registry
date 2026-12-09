@@ -130,52 +130,60 @@ func resolveTransitiveDependencies(config *model.Config, client v1.RegistryClien
 }
 
 // Vendor iterates over configured modules and vendors proto files from BSR, Git, or the PBUF registry.
-func Vendor(config *model.Config, netrcAuth *netrc.Netrc, client v1.RegistryClient) error {
+// Transitive registry dependencies are limited to the .proto files reachable via imports,
+// unless allTransitive is set, in which case they are vendored as whole modules.
+func Vendor(config *model.Config, netrcAuth *netrc.Netrc, client v1.RegistryClient, allTransitive bool) error {
 	patchers := newProtoPatchers()
+	var written []string
 
 	for _, module := range config.Modules {
+		var (
+			files []string
+			err   error
+		)
 		switch {
 		case bsr.IsBSRModule(module):
-			err := bsr.VendorBSRModule(module, netrcAuth, patchers)
+			files, err = bsr.VendorBSRModule(module, netrcAuth, patchers)
 			if err != nil {
 				return fmt.Errorf("failed to vendor BSR module %s: %w", module.Name, err)
 			}
 		case module.Repository == "":
-			if config.HasRegistry() {
-				if module.Name == "" {
-					return fmt.Errorf("no module name found for module: %v", module)
-				}
-
-				if module.Tag == "" {
-					return fmt.Errorf("no module tag found for module: %v", module)
-				}
-
-				err := registry.VendorRegistryModule(module, client, patchers)
-				if err != nil {
-					return fmt.Errorf("failed to vendor module %s: %w", module.Name, err)
-				}
-			} else {
+			if !config.HasRegistry() {
 				return fmt.Errorf("no repository found for module: %s", module.Name)
 			}
+			if module.Name == "" {
+				return fmt.Errorf("no module name found for module: %v", module)
+			}
+			if module.Tag == "" {
+				return fmt.Errorf("no module tag found for module: %v", module)
+			}
+			files, err = registry.VendorRegistryModule(module, client, patchers)
+			if err != nil {
+				return fmt.Errorf("failed to vendor module %s: %w", module.Name, err)
+			}
 		default:
-			err := git.VendorGitModule(module, netrcAuth, patchers)
+			files, err = git.VendorGitModule(module, netrcAuth, patchers)
 			if err != nil {
 				return fmt.Errorf("failed to vendor module %s: %w", module.Repository, err)
 			}
 		}
+		written = append(written, files...)
+	}
+
+	if !config.HasRegistry() || client == nil {
+		return nil
 	}
 
 	// resolve and vendor transitive dependencies from registry
-	if config.HasRegistry() && client != nil {
-		transitiveDeps := resolveTransitiveDependencies(config, client)
-		for _, module := range transitiveDeps {
-			log.Printf("vendoring transitive dependency: %s@%s", module.Name, module.Tag)
-			err := registry.VendorRegistryModule(module, client, patchers)
-			if err != nil {
-				return fmt.Errorf("failed to vendor transitive dependency %s: %w", module.Name, err)
-			}
+	transitiveDeps := resolveTransitiveDependencies(config, client)
+	if !allTransitive {
+		return vendorImportedTransitiveFiles(config, transitiveDeps, written, client, patchers)
+	}
+	for _, module := range transitiveDeps {
+		log.Printf("vendoring transitive dependency: %s@%s", module.Name, module.Tag)
+		if _, err := registry.VendorRegistryModule(module, client, patchers); err != nil {
+			return fmt.Errorf("failed to vendor transitive dependency %s: %w", module.Name, err)
 		}
 	}
-
 	return nil
 }

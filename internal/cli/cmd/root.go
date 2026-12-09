@@ -768,14 +768,21 @@ func newVendorCmd(modulesConfig *model.Config, getNetrc func() *netrc.Netrc, cli
 	vendorCmd := &cobra.Command{
 		Use:   "vendor",
 		Short: "Vendor",
-		Long:  "Vendor is a command to vendor modules",
+		Long: "Vendor is a command to vendor modules. Transitive registry dependencies are limited " +
+			"to the .proto files reachable via imports; use --all-transitive to vendor them as whole modules.",
 		Run: func(cmd *cobra.Command, args []string) {
-			err := modules.Vendor(modulesConfig, getNetrc(), client)
+			allTransitive, err := cmd.Flags().GetBool("all-transitive")
 			if err != nil {
+				log.Fatalf("failed to get all-transitive flag: %v", err)
+			}
+			if err := modules.Vendor(modulesConfig, getNetrc(), client, allTransitive); err != nil {
 				log.Fatalf("failed to vendor: %v", err)
 			}
 		},
 	}
+
+	vendorCmd.Flags().Bool("all-transitive", false,
+		"vendor transitive registry dependencies as whole modules instead of only the imported files")
 
 	return vendorCmd
 }

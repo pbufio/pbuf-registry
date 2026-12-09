@@ -60,7 +60,7 @@ func TestVendorGitModule(t *testing.T) {
 		GenerateOutputFolder: "gen/api/v1",
 	}
 
-	err = VendorGitModule(mod, nil, []patcher.Patcher{patcher.NewGoPackagePatcher("github.com/example/app")})
+	_, err = VendorGitModule(mod, nil, []patcher.Patcher{patcher.NewGoPackagePatcher("github.com/example/app")})
 	require.NoError(t, err)
 
 	written, err := os.ReadFile(filepath.Join(outDir, "hello.proto"))
@@ -75,7 +75,7 @@ func TestVendorGitModule(t *testing.T) {
 		Tag:          "v1.0.0",
 		OutputFolder: outDir,
 	}
-	require.NoError(t, VendorGitModule(rootMod, nil, nil))
+	require.NoError(t, errOnly(VendorGitModule(rootMod, nil, nil)))
 	_, err = os.Stat(filepath.Join(outDir, "root.proto"))
 	require.NoError(t, err)
 
@@ -85,20 +85,25 @@ func TestVendorGitModule(t *testing.T) {
 		Path:       "/api/v1/",
 		Tag:        "v1.0.0",
 	}
-	require.NoError(t, VendorGitModule(slashMod, nil, nil))
+	require.NoError(t, errOnly(VendorGitModule(slashMod, nil, nil)))
 	_, err = os.Stat(filepath.Join(workDir, "api", "v1", "hello.proto"))
 	require.NoError(t, err)
 
 	// Reject traversal or absolute paths
-	require.ErrorContains(t, VendorGitModule(&model.Module{
+	require.ErrorContains(t, errOnly(VendorGitModule(&model.Module{
 		Repository: repoDir,
 		Path:       "../escape",
 		Tag:        "v1.0.0",
-	}, nil, nil), "must not traverse outside module root")
-	require.ErrorContains(t, VendorGitModule(&model.Module{
+	}, nil, nil)), "must not traverse outside module root")
+	require.ErrorContains(t, errOnly(VendorGitModule(&model.Module{
 		Repository:   repoDir,
 		Path:         "api/v1",
 		Tag:          "v1.0.0",
 		OutputFolder: "../escape",
-	}, nil, nil), "must stay within workspace")
+	}, nil, nil)), "must stay within workspace")
+}
+
+// errOnly drops the written-files result of a vendor call.
+func errOnly(_ []string, err error) error {
+	return err
 }
